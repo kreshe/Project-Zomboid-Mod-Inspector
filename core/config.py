@@ -1,30 +1,30 @@
 import json
+import sys
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
-
-CONFIG_FILE = Path("config.json")
+CONFIG_FILE = (
+    Path(sys.executable).parent
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parents[1]
+) / "config.json"
 
 
 def load_config():
-
-    if not CONFIG_FILE.exists():
-
+    try:
+        data = json.loads(CONFIG_FILE.read_text(encoding="utf-8-sig"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
         return {}
 
-    with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
 
 def save_config(data):
-
-    with open(
-        CONFIG_FILE,
-        "w",
-        encoding="utf-8"
+    with NamedTemporaryFile(
+        mode="w", encoding="utf8", dir=CONFIG_FILE.parent, delete=False
     ) as f:
-
-        json.dump(
-            data,
-            f,
-            indent=4,
-            ensure_ascii=False
-        )
+        temp = Path(f.name)
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    try:
+        temp.replace(CONFIG_FILE)
+    finally:
+        temp.unlink(missing_ok=True)

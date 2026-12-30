@@ -1,212 +1,37 @@
+from collections import Counter
 from pathlib import Path
 
-from engines.workshop_engine import resolve_workshop
-
-
-
-def parse_ini(path):
-
-    data = {}
-
-
-    if not path.exists():
-
-        return data
-
-
-    with open(
-        path,
-        encoding="utf-8",
-        errors="ignore"
-    ) as file:
-
-
-        for line in file:
-
-
-            line = line.strip()
-
-
-            if "=" not in line:
-
-                continue
-
-
-            key, value = line.split(
-                "=",
-                1
-            )
-
-
-            data[key.strip()] = value.strip()
-
-
-    return data
-
+from analyzers.dependency import check_load_order
 
 
 def split_list(value):
-
-    if not value:
-
-        return []
+    return [v for part in value.split(";") if (v := part.strip().lstrip("\\").strip())]
 
 
-    return [
-
-        x.strip()
-
-        for x in value.split(";")
-
-        if x.strip()
-
-    ]
-
-
-
-def analyze_server(
-        server_path,
-        mods
-):
-
-
-    server = parse_ini(
-        Path(server_path)
-    )
-
-
-    workshop_map = resolve_workshop(
-        mods
-    )
-
-
-    result = {
-
-        "missing_mods": [],
-
-        "missing_workshop": [],
-
-        "unused_mods": [],
-
-        "order": []
-
+def analyze_server(server_path, mods):
+    fields = {}
+    for line in (
+        Path(server_path).read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    ):
+        key, sep, val = line.partition("=")
+        if sep:
+            fields[key.strip().lower()] = val.strip()
+    if "mods" not in fields:
+        raise ValueError("В выбранном INI нет строки Mods=")
+    order = split_list(fields["mods"])
+    active = set(order)
+    workshops = set(split_list(fields.get("workshopitems", "")))
+    installed = {m.mod_id for m in mods}
+    available = {m.workshop_id for m in mods}
+    return {
+        "enabled": order,
+        "missing_mods": sorted(active - installed),
+        "missing_workshop": sorted(workshops - available),
+        "unlisted_workshop": sorted(
+            {m.workshop_id for m in mods if m.mod_id in active and m.workshop_id}
+            - workshops
+        ),
+        "unused_mods": [m.label for m in mods if m.mod_id not in active],
+        "repeated": [mid for mid, count in Counter(order).items() if count > 1],
+        "order": check_load_order(mods, order),
     }
-
-
-
-    #
-    # Установленные Mod ID
-    #
-
-    installed_ids = {
-
-        m.mod_id
-
-        for m in mods
-
-        if m.mod_id
-
-    }
-
-
-
-    #
-    # Mods=
-    #
-
-    enabled_mods = split_list(
-
-        server.get(
-            "Mods",
-            ""
-        )
-
-    )
-
-
-
-    for mod in enabled_mods:
-
-
-        if mod not in installed_ids:
-
-
-            result["missing_mods"].append(
-                mod
-            )
-
-
-
-    #
-    # WorkshopItems=
-    #
-
-    workshop_ids = split_list(
-
-        server.get(
-            "WorkshopItems",
-            ""
-        )
-
-    )
-
-
-
-    installed_workshop = {
-
-        m.workshop_id
-
-        for m in mods
-
-    }
-
-
-
-    for wid in workshop_ids:
-
-
-        if wid not in installed_workshop:
-
-
-            result["missing_workshop"].append(
-                wid
-            )
-
-
-
-    #
-    # Лишние моды из Workshop
-    #
-
-    enabled_mods_set = set(
-        enabled_mods
-    )
-
-
-    for wid, children in workshop_map.items():
-
-
-        for child in children:
-
-
-            mod_id = child["mod_id"]
-
-
-            if (
-
-                mod_id
-
-                and
-
-                mod_id not in enabled_mods_set
-
-            ):
-
-
-                result["unused_mods"].append(
-                    child
-                )
-
-
-
-    return result
