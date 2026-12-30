@@ -49,6 +49,7 @@ class MainWindow(QMainWindow):
             self.workshop_path = Path(folder)
         elif self.libraries:
             self.workshop_path = self.libraries[0]
+        self.game = self.game_version = None
         self.setup_ui()
         self.setStyleSheet(STYLE)
         self.path_label.setTextFormat(Qt.PlainText)
@@ -289,6 +290,10 @@ class MainWindow(QMainWindow):
         menu.addAction("Все установленные моды", lambda: self.change(server=None))
         menu.addAction("Выбрать console.txt…", self.choose_console)
         menu.addAction("Без журнала", lambda: self.change(console=None))
+        menu.addAction("Выбрать папку базовой игры…", self.choose_game)
+        menu.addAction(
+            "Без базовой игры", lambda: self.change(game=None, game_version=None)
+        )
         versions = menu.addMenu("Версия игры")
         group = QActionGroup(versions)
         for build in (None, "41", "42"):
@@ -300,6 +305,8 @@ class MainWindow(QMainWindow):
         self.export = menu.addAction("Сохранить отчёт JSON…", self.save_report)
         self.export.setEnabled(False)
         self.extra_actions = [
+            menu.addAction("Снимок сборки…", lambda: self.export_data("snapshot")),
+            menu.addAction("JSON для публикации…", lambda: self.export_data("public")),
             menu.addAction("Сравнить с сохранённым JSON…", self.compare_saved),
             menu.addAction("Сохранить HTML…", lambda: self.review.export_html()),
             menu.addAction(
@@ -312,6 +319,34 @@ class MainWindow(QMainWindow):
         for action in self.extra_actions:
             action.setEnabled(False)
         self.options.setMenu(menu)
+
+    def choose_game(self):
+        from PySide6.QtWidgets import QInputDialog
+
+        path = QFileDialog.getExistingDirectory(self, "Project Zomboid или media")
+        if path:
+            version, ok = QInputDialog.getText(
+                self, "Версия игры", "Номер версии (необязательно)"
+            )
+            if ok:
+                self.change(game=path, game_version=version.strip())
+
+    def export_data(self, mode):
+        from reports.snapshot import public_report, save_data
+
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Экспорт", mode + ".json", "JSON (*.json)"
+        )
+        if path:
+            try:
+                save_data(
+                    path,
+                    self.report["snapshot"]
+                    if mode == "snapshot"
+                    else public_report(self.report),
+                )
+            except OSError as exc:
+                QMessageBox.warning(self, "Ошибка записи", str(exc))
 
     def compare_saved(self):
         import json
@@ -346,6 +381,8 @@ class MainWindow(QMainWindow):
 
     def refresh_path(self):
         parts = [str(self.workshop_path or "Workshop не выбран")]
+        if self.game:
+            parts.append("Игра " + (self.game_version or self.game))
         if self.build:
             parts.append(f"Build {self.build}")
         if self.server:
@@ -445,7 +482,14 @@ class MainWindow(QMainWindow):
         self.search.setEnabled(False)
         self.scan_btn.setText("■  Отменить")
         self.statusBar().showMessage("Сканирование…")
-        self.worker = Scan(self.workshop_path, self.server, self.build, self.console)
+        self.worker = Scan(
+            self.workshop_path,
+            self.server,
+            self.build,
+            self.console,
+            self.game,
+            self.game_version,
+        )
         self.worker.progress.connect(self.progress.setValue)
         self.worker.finished.connect(self.scanned)
         self.worker.start()

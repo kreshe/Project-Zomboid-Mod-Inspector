@@ -57,6 +57,11 @@ def analyze_lua(file, relative=None, metadata=None):
         ]
         metadata[relative] = {
             "requires": requires,
+            "dynamic": [
+                code.count("\n", 0, x.start()) + 1
+                for x in re.finditer(r"\brequire\s*\(", code)
+                if not REQUIRE.match(raw, x.start())
+            ],
             "events": [(e[2], code.count("\n", 0, e.start()) + 1) for e in events],
             "locals": set(re.findall(r"\blocal\s+(?:function\s+)?(\w+)", code)),
             "invoked": set(re.findall(r"(?<![\w.:])([A-Za-z_]\w*)\s*\(", code)),

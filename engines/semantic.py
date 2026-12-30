@@ -178,10 +178,48 @@ def inspect_calls(mods, lua):
                     message = f"Вызов {obj}:{fn} добавляет аргумент к функции, объявленной через точку"
                 else:
                     continue
-                c = by_target.get((caller.class_name, caller.function_name))
-                if not c:
-                    c = record("call", caller.function_name, [m], [])
-                    issues.append(c)
+                parent = by_target.get((caller.class_name, caller.function_name))
+                qualified = ".".join(
+                    filter(None, [caller.class_name, caller.function_name])
+                )
+                c = record("call", qualified + " → " + fn, [m], [])
+                issues.append(c)
+                if parent:
+                    parent.setdefault("linked_calls", []).append(c["name"])
+                    parent.setdefault("details", []).append(
+                        f"Отдельная проверка вызова: {c['name']}"
+                    )
+                values = ([obj] if sep == ":" else []) + (
+                    [v.strip() for v in args.split(",")] if args else []
+                )
+                formals = (["self"] if options[0].colon else []) + list(
+                    options[0].params
+                )
+                c.update(
+                    rule="receiver",
+                    module=caller.relative_file,
+                    caller=qualified,
+                    callee=fn,
+                    binding={
+                        param: values[i] if i < len(values) else "nil (пропущен)"
+                        for i, param in enumerate(formals)
+                    },
+                )
+                c["details"] = [
+                    "Аргументы: "
+                    + ", ".join(f"{k} ← {v}" for k, v in c["binding"].items())
+                ]
+                for n, first, _, text in m.lua_meta.get(caller.relative_file, {}).get(
+                    "flow", []
+                ):
+                    if n == qualified and first == caller.line:
+                        guards = [
+                            x.strip()
+                            for x in text.splitlines()[: line - first]
+                            if x.strip().startswith(("if ", "elseif "))
+                        ]
+                        if guards:
+                            c["condition"] = guards[-1][:220]
                 c.setdefault("details", []).append(
                     f"{m.mod_id} · {caller.relative_file}:{line} — {message}"
                 )
@@ -299,7 +337,7 @@ def resources(mods, files, providers):
                     if field in data:
                         key = data[field].replace("\\", "/").strip('"').lower()
                         refs[field, Path(key).with_suffix("").as_posix()].append(
-                            f"{name} · {place}"
+                            f"{name} · {place} · текстура {data.get('texture', '—')} · материал {data.get('material', data.get('shader', 'не задан'))}"
                         )
     checks = []
     for name, entries in sorted(models.items()):
@@ -338,14 +376,7 @@ def resources(mods, files, providers):
                         f"{m.mod_id} · {path}:{line} · require {key} · вызовы: "
                         + (", ".join(used) or "не установлены")
                     )
-                    if "Пустая копия" in c["reason"] and used:
-                        decision(
-                            c,
-                            "HIGH",
-                            "Пустой файл может скрыть вызываемые функции: "
-                            + ", ".join(used),
-                        )
-                    elif (
+                    if (
                         lua_key(path) == key
                         and any(
                             dep in [k[1] for k in c["keys"]] for dep in m.dependencies

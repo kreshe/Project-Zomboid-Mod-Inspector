@@ -118,7 +118,9 @@ def show_details(parent, title, c):
         actions.addWidget(opener)
     actions.addStretch()
     ignore = QPushButton(
-        "Вернуть" if c["uid"] in parent.review.ignored else "Игнорировать"
+        "Вернуть"
+        if c.get("ignore_key", c["uid"]) in parent.review.ignored
+        else "Игнорировать"
     )
 
     def toggle():

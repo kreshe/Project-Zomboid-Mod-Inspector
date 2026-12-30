@@ -69,24 +69,14 @@ def analyze_console(path, mods, checks, checkpoint):
             m, rel = candidates[0]
             needle = f"{m.label} — {rel}:{num}"
             for check in checks:
-                if needle in check.get("locations", []) or (
-                    fn
-                    and check.get("function") == fn
-                    and m.key in check.get("keys", [])
+                if needle in (
+                    check.get("locations", [])[:1]
+                    if check.get("rule")
+                    else check.get("locations", [])
                 ):
                     check.setdefault("evidence", []).extend(
                         c["locations"][: min(len(lines), 10)]
                     )
-                    if not check.get("risk", 0) and check.get("status") in (
-                        "SAFE",
-                        "INFO",
-                        "COMPATIBILITY",
-                    ):
-                        decision(
-                            check,
-                            "HIGH" if fn else "MEDIUM",
-                            "Есть запись в журнале. " + check["reason"],
-                        )
                     matched = True
         if not matched:
             results.append(

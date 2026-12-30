@@ -82,7 +82,7 @@ class Release(unittest.TestCase):
         self.assertEqual(inspect_folder(self.root)[1]["order"], [])
         out = self.root / "report.json"
         save_json_report(out, r)
-        self.assertEqual(json.loads(out.read_text(encoding="utf8"))["version"], "1.0.5")
+        self.assertEqual(json.loads(out.read_text(encoding="utf8"))["version"], "1.0.6")
 
     def test_duplicate(self):
         self.pair()

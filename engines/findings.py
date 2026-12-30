@@ -19,10 +19,25 @@ def identity(c):
 
 
 def signature(c):
+    if c.get("anchor"):
+        return c["anchor"]
     owners = c.get("keys") or [c.get("key", [])]
     fields = [c.get("type"), identity(c), sorted(tuple(k[:2]) for k in owners)]
-    if c.get("type") in ("recipe", "call", "callback", "log"):
-        fields.append(c.get("locations", [])[:1])
+    if c.get("type") in ("file", "lua", "model"):
+        fields = fields[:2]
+    if c.get("rule"):
+        fields = [
+            c["rule"],
+            owners[0][:2],
+            c.get("module"),
+            c.get("caller"),
+            c.get("callee"),
+            c.get("site", 0),
+        ]
+    elif c.get("type") in ("recipe", "callback", "log"):
+        import re
+
+        fields.append([re.sub(r":\d+$", "", s) for s in c.get("locations", [])[:1]])
     return sha256(json.dumps(fields, ensure_ascii=False).encode()).hexdigest()[:24]
 
 
@@ -36,19 +51,6 @@ def decorate(mods, r, groups):
             root = m.path if path.is_relative_to(m.path) else m.path.parent / "common"
             paths[m.key, path.relative_to(root).as_posix().casefold()] = str(path)
         isolated[m.key] = inspect_calls([m], check_lua_conflicts([m]))[0]
-    for caller in r["lua"]:
-        for target in r["lua"]:
-            if caller == target or caller["class"] != target["class"]:
-                continue
-            if any(
-                "." + target["function"] + " " in d for d in caller.get("details", [])
-            ):
-                caller.setdefault("details", []).append(
-                    "Связанная реализация: " + identity(target)
-                )
-                target.setdefault("details", []).append(
-                    "Проверить также вызывающий метод " + identity(caller)
-                )
     for group in groups:
         for c in r[group]:
             c["uid"] = signature(c)
@@ -57,8 +59,20 @@ def decorate(mods, r, groups):
                 m.mod_id
                 for m in mods
                 if m.key in owners
-                and any(x.get("name") == c.get("function") for x in isolated[m.key])
+                and any(
+                    x.get("caller") == identity(c) and x.get("caller")
+                    for x in isolated[m.key]
+                )
             ]
+            if c.get("rule") in ("argument", "receiver"):
+                solo = (
+                    [owners[0][1]]
+                    if any(
+                        x.get("name") == c.get("name")
+                        for x in isolated.get(owners[0], [])
+                    )
+                    else []
+                )
             if solo:
                 c["isolated_mods"] = solo
                 c["details"] = c.get("details", []) + [
@@ -78,7 +92,7 @@ def decorate(mods, r, groups):
                 cat = "LOG"
             elif group in ("missing", "order", "duplicates"):
                 cat = "DEPENDENCY"
-            elif kind in ("call", "callback", "require") or solo:
+            elif kind in ("call", "callback", "require") or (solo and group != "lua"):
                 cat = "LUA ERROR"
             elif (
                 kind in ("model", "resource")

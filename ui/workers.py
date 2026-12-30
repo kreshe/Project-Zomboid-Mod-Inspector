@@ -7,9 +7,12 @@ from core.updater import check_for_update
 class Scan(QThread):
     progress = Signal(int)
 
-    def __init__(self, folder, server, build, console=None):
+    def __init__(
+        self, folder, server, build, console=None, game=None, game_version=None
+    ):
         super().__init__()
         self.console = console
+        self.game, self.game_version = game, game_version
         self.args = (folder, server, build)
         self.result = None
         self.error = None
@@ -21,7 +24,12 @@ class Scan(QThread):
     def run(self):
         try:
             self.result = inspect_folder(
-                *self.args, self.progress.emit, self.checkpoint, self.console
+                *self.args,
+                self.progress.emit,
+                self.checkpoint,
+                self.console,
+                self.game,
+                self.game_version,
             )
         except Exception as exc:  # noqa: BLE001 - report worker failures to the UI
             self.error = str(exc) or type(exc).__name__

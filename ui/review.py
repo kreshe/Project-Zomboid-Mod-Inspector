@@ -102,7 +102,8 @@ class Review(QWidget):
         n = 0
         for node, c, text in self.cache:
             visible = (
-                (c["uid"] in self.ignored) == self.muted.isChecked()
+                (c.get("ignore_key", c["uid"]) in self.ignored)
+                == self.muted.isChecked()
                 and (
                     self.muted.isChecked() or not self.only.isChecked() or c["risk"] > 0
                 )
@@ -121,7 +122,7 @@ class Review(QWidget):
         self.count.setText(str(n) + " / " + str(len(self.cache)))
 
     def toggle(self, c):
-        self.ignored.symmetric_difference_update([c["uid"]])
+        self.ignored.symmetric_difference_update([c.get("ignore_key", c["uid"])])
         try:
             save_config({**load_config(), "ignored": sorted(self.ignored)})
         except OSError as exc:
@@ -152,7 +153,17 @@ class Review(QWidget):
                 return
             content = comparison(self.host.previous, r)
         else:
+            sc = r["scenarios"]
             data = {
+                "Минимальные наборы": [sc["note"]],
+                "Проверенные варианты": [v["mods"] for v in sc["checked"]],
+                "Пропущено по лимиту": sc["skipped"],
+                "Базовая игра": [
+                    str(r["base_game"]["counts"])
+                    if r["base_game"]["selected"]
+                    else "Не выбрана"
+                ],
+                **r["base_game"]["groups"],
                 "Внешние ссылки рецептов": r["craft"]["external"],
                 "Возврат предметов": r["craft"]["returns"],
                 "Сохраняемые инструменты": r["craft"]["kept_tools"],

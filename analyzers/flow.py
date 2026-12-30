@@ -38,7 +38,9 @@ def analyze(mods, r):
                         )
                     )
     mismatches = []
+    edges = []
     for m, rel, caller, line, fn, args, prior in uses:
+        edges.append((m.key, rel, caller, line, fn))
         if fn not in defs:
             continue
         graph[caller].add(fn)
@@ -85,20 +87,42 @@ def analyze(mods, r):
         if not messages:
             continue
         note = f"{m.mod_id} · {rel}:{line} · {caller} → {fn} · " + "; ".join(messages)
-        existing = next(
-            (
-                x
-                for x in r["files"]
-                if any(fn in s for s in x.get("details", []))
-                and x["file"].endswith(".lua")
-            ),
-            None,
+        c = record("call", caller + " → " + fn, [m], [f"{m.label} — {rel}:{line}"])
+        c["locations"].extend(
+            f"{v[0].label} — {v[1]}:{v[2]}" for v in variants if v[0].key == m.key
         )
-        if existing:
-            existing.setdefault("details", []).append(note)
-        else:
-            c = record("call", caller + " → " + fn, [m], [f"{m.label} — {rel}:{line}"])
-            r["diagnostics"].append(decision(c, "HIGH", note))
+        c.update(
+            rule="argument",
+            module=rel,
+            caller=caller,
+            callee=fn,
+            binding={
+                param: args[i] if i < len(args) else "nil (пропущен)"
+                for i, param in enumerate(params)
+            },
+            condition=next(
+                (
+                    x.strip()[:180]
+                    for x in reversed(prior.splitlines())
+                    if x.strip().startswith(("if ", "elseif "))
+                ),
+                "",
+            ),
+        )
+        c["details"] = [
+            note,
+            "Аргументы: " + ", ".join(f"{p} ← {v}" for p, v in c["binding"].items()),
+        ] + [f"{v[0].mod_id} · {v[1]}:{v[2]} · {fn}" for v in variants]
+        r["diagnostics"].append(
+            decision(
+                c,
+                "HIGH" if any("nil" in x for x in messages) else "MEDIUM",
+                " · ".join(messages),
+            )
+        )
+    from engines.resolution import providers
+
+    providers(mods, r, edges)
     for c in r["lua"]:
         name = c["function"]
         for caller, targets in graph.items():

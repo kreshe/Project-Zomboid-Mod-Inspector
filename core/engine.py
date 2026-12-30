@@ -34,7 +34,9 @@ class ModChecker:
         self.mods = mods
         self.server_path = server_path
 
-    def run(self, checkpoint=lambda: None, console=None):
+    def run(
+        self, checkpoint=lambda: None, console=None, game=None, probe=False, limit=24
+    ):
         server = (
             analyze_server(self.server_path, self.mods) if self.server_path else None
         )
@@ -117,7 +119,22 @@ class ModChecker:
             )
         from engines.findings import decorate
 
+        if probe:
+            from engines.findings import signature
+
+            for c in entries():
+                c["uid"] = signature(c)
+                if c.get("linked_calls"):
+                    c["risk"] = 0
+            return report
+        from analyzers.base_game import classify
+        from engines.resolution import enrich
+        from engines.scenarios import isolate
+
         decorate(mods, report, GROUPS)
+        report["base_game"] = classify(report, mods, self.mods, game, checkpoint)
+        enrich(mods, report, GROUPS, checkpoint)
+        report["scenarios"] = isolate(mods, report, GROUPS, checkpoint, limit)
         report["counts"] = dict(Counter(c["status"] for c in entries()))
         report["actionable"] = sum(c["risk"] > 0 for c in entries())
         return report
@@ -130,6 +147,9 @@ def inspect_folder(
     progress=lambda n: None,
     checkpoint=lambda: None,
     console=None,
+    game=None,
+    game_version=None,
+    limit=24,
 ):
     warnings = []
     progress(0)
@@ -154,7 +174,10 @@ def inspect_folder(
         warnings.extend(m.warnings)
     progress(92)
     checkpoint()
-    report = ModChecker(mods, server).run(checkpoint, console)
+    report = ModChecker(mods, server).run(checkpoint, console, game, limit=limit)
+    from reports.snapshot import snapshot
+
+    report["snapshot"] = snapshot(mods, report, folder, build, game_version)
     checkpoint()
     report["warnings"] = warnings
     report["installed"] = len(mods)

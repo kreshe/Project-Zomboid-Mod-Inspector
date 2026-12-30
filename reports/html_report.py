@@ -11,23 +11,52 @@ def entries(r):
 
 
 def comparison(old, new):
-    a = {signature(c): c for c in entries(old) if c.get("risk", 0)}
-    b = {signature(c): c for c in entries(new) if c.get("risk", 0)}
+    from collections import defaultdict
+
+    a = {signature(c): c for c in entries(old) if c.get("risk")}
+    b = {signature(c): c for c in entries(new)}
+    off = {m["id"] for m in new.get("snapshot", {}).get("mods", []) if not m["active"]}
+    rows = defaultdict(list)
+    for k, c in a.items():
+        d = b.get(k)
+        label = identity(c)
+        if d and d["risk"]:
+            if c["status"] == d["status"] and c["risk"] == d["risk"]:
+                state = "Сохранились"
+            else:
+                state = "Изменена оценка"
+                label += f" · {c['status']} → {d['status']}"
+        elif any(key[1] in off for key in c.get("keys", []) if len(key) > 1):
+            state = "Мод выключен"
+        elif d and any(k in x.get("links", []) and x["risk"] for x in b.values()):
+            state = "Сигнал скрыт группировкой или вынесен отдельно"
+        elif d:
+            state = "Изменена оценка"
+            label += f" · {c['status']} → {d['status']}"
+        elif (
+            c.get("rule") in ("receiver", "argument")
+            and old.get("snapshot") == new.get("snapshot")
+            and old.get("snapshot")
+            and not new.get("warnings")
+            and c.get("source_hashes")
+            and any(
+                new.get("indexed_files", {}).get(path) not in (None, digest)
+                for path, digest in c["source_hashes"].items()
+            )
+        ):
+            state = "Вероятно исправлено по статической проверке"
+        else:
+            state = "Не обнаружено повторно · причина не установлена"
+        rows[state].append(label)
+    rows["Добавлены или выделены отдельно"].extend(
+        identity(c) for k, c in b.items() if k not in a and c["risk"]
+    )
     lines = [
         f"К проверке: {sum(bool(c.get('risk')) for c in entries(old))} → {new['actionable']}"
     ]
-    for title, keys, items in [
-        ("Добавлены", b.keys() - a.keys(), b),
-        ("Больше не требуют проверки или объединены", a.keys() - b.keys(), a),
-        ("Сохранились", a.keys() & b.keys(), b),
-    ]:
-        lines.append("\n" + title)
-        for k in sorted(keys, key=lambda x: identity(items[x])):
-            lines.append(
-                "• "
-                + identity(items[k])
-                + (f" · {a[k]['risk']} → {b[k]['risk']}" if k in a and k in b else "")
-            )
+    for title, items in rows.items():
+        if items:
+            lines.extend(["\n" + title, *["• " + x for x in sorted(items)]])
     return "\n".join(lines)
 
 
@@ -80,7 +109,7 @@ def save_html(filename, r, old=None, ignored=()):
     for c in sorted(allrows, key=lambda v: -v["risk"]):
         category = esc(c["category"])
         page += f"""<details class="row" data-cat="{category}" data-risk="{c["risk"]}"><summary><small>{category} · {c["status"]} · {esc(c["confidence"])} · {esc(c["scope"])}</small>{esc(identity(c))}</summary>"""
-        if c["uid"] in ignored:
+        if c.get("ignore_key", c["uid"]) in ignored:
             page += "<b>Игнорируется в приложении</b>"
         page += "<p>" + esc(c.get("reason", "")) + "</p><ol>"
         for s in c.get("locations", []):
